@@ -38,6 +38,8 @@ const GAMES_PATH = "/games";
 
 const config = JSON.parse(await fs.readFile("config.json", "utf8"));
 
+let twitchSay = null;
+
 // Prepare for user-generated nonsense
 const obsMatcher = new obscenity.RegExpMatcher({
     ...obscenity.englishDataset.build(),
@@ -254,6 +256,11 @@ async function recv(msg) {
                 }) + "\n");
                 break;
             }
+
+            case "say":
+                if (twitchSay)
+                    twitchSay(msg.msg);
+                break;
         }
     }
 
@@ -292,10 +299,11 @@ server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
         ]
     });
 
-    function onai(params, { userName }) {
+    function onai(params, { userName, say }) {
         let prompt = params.join(" ");
         const obs = obsMatcher.getAllMatches(prompt);
         prompt = obsCensor.applyTo(prompt, obs);
+        twitchSay = say;
         send(JSON.stringify({
             c: "prompt",
             prompt: {
@@ -305,13 +313,14 @@ server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
         }) + "\n");
     }
 
-    async function onload(params, { userName }) {
+    async function onload(params, { userName, say }) {
         const id = params[0];
         if (!/^[a-z0-9]{5}$/.test(id))
             return;
         try {
             const program = JSON.parse(await fs.readFile(`programs/${id}.json`, "utf8"));
             program.id = id;
+            twitchSay = say;
             send(JSON.stringify({
                 c: "prompt",
                 prompt: {

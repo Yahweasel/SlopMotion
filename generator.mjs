@@ -588,8 +588,15 @@ setInterval(display, 1000/12);
         }
 
         // If we get to this point in offline mode, don't actually generate
-        if (offline)
+        if (offline) {
+            if (typeof promptUser === "string" && typeof userPrompt === "string") {
+                sock.send(JSON.stringify({
+                    c: "say",
+                    msg: `@${promptUser}: Sorry, SlopMotion is currently in offline mode!`
+                }) + "\n");
+            }
             continue;
+        }
 
         const prompt =
             config.prompt
@@ -720,10 +727,19 @@ setInterval(display, 1000/12);
         program.id = id;
 
 
-        // And enqueue it to run
+        // Enqueue it to run
         outQueuePush(program);
         generatingProgram = null;
         reasoning = code = "";
+
+
+        // And tell the user
+        if (typeof promptUser === "string" && typeof userPrompt === "string") {
+            sock.send(JSON.stringify({
+                c: "say",
+                msg: `@${promptUser}: Generated ${id}`
+            }) + "\n");
+        }
 
     } catch (ex) {
         console.error(ex);
