@@ -560,7 +560,7 @@ setInterval(display, 1000/12);
             gamePrompt += userPrompt;
 
         } else {
-            if (Math.random() < 0.0) {
+            if (Math.random() < 0.9) {
                 // Try to just load one
                 const progP = new Promise(res => {
                     sock.event.addEventListener("random", ev => res(ev.detail), {once: true});
