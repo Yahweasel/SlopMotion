@@ -659,7 +659,6 @@ setInterval(display, 1000/12);
                 role: "assistant",
                 content: ""
             };
-            console.log(messages);
             code += "\n\n";
 
             // Generate the AI output
