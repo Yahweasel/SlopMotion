@@ -338,6 +338,8 @@ if (config.twitch) {
             return;
         }
         const id = params[0];
+        if (!/^[a-z0-9]{5}$/.test(id))
+            return;
         const prompt = params.slice(1).join(" ");
         try {
             const program = JSON.parse(await fs.readFile(`programs/${id}.json`, "utf8"));
