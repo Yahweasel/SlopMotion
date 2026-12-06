@@ -653,6 +653,7 @@ setInterval(display, 1000/12);
 
             }
         })();
+        const origMessageCt = messages.length;
 
         // Prepare the environment
         reasoning = code = "";
@@ -823,6 +824,9 @@ setInterval(display, 1000/12);
                 break;
 
             }
+
+            if (messages.length - origMessageCt >= 32)
+                break;
         }
 
         program.input = messages;
