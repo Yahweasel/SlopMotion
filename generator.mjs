@@ -555,7 +555,7 @@ setInterval(display, 1000/12);
 
             userPrompt = inPrompt.prompt;
             if (promptUser) {
-                userPrompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.`;
+                userPrompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.";
             }
             gamePrompt += userPrompt;
 
