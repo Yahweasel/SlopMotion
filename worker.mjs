@@ -19,7 +19,6 @@
 delete globalThis.Worker;
 
 // Don't let any guests use the network (at least, not simply)
-const fetch = globalThis.fetch;
 delete globalThis.fetch;
 delete globalThis.XMLHttpRequest;
 
@@ -80,18 +79,23 @@ await new Promise(res => {
     });
 });
 
-function error(message) {
-    postMessage({error: true, message});
+function error(message, stack) {
+    message = "" + message;
+    if (stack)
+        stack = ("" + stack).replace(/data:[^:]*/g, "main.mjs");
+    else
+        stack = null;
+    postMessage({error: true, message, stack});
 }
 
 // Prepare for runtime errors
 globalThis.addEventListener("error", ev => {
     console.error(ev.message, ev.error);
-    error(ev.message);
+    error(ev.message, (ev.error||{}).stack);
 });
 globalThis.addEventListener("unhandledrejection", ev => {
     console.error(ev.reason);
-    error(ev.reason + "");
+    error(ev.reason);
 });
 
 
@@ -130,5 +134,5 @@ try {
     await import(`data:application/javascript,${encodeURIComponent(program)}`);
 } catch (ex) {
     console.error(ex);
-    error(ex.message);
+    error(ex.message, ex.stack);
 }

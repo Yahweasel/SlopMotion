@@ -282,7 +282,7 @@ server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 
 
 // Now handle Twitch
-{
+if (config.twitch) {
     const bot = new twitchBot.Bot({
         authProvider: new twitchAuth.StaticAuthProvider(
             config.twitch.client_id,

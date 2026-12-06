@@ -16,11 +16,10 @@
  */
 
 import * as sock from "./sock.mjs";
+import { tools } from "./tools.mjs";
 import * as ui from "./ui.mjs";
 
 const dce = document.createElement.bind(document);
-
-const DESCR_H = 128;
 
 export let goodGames = [];
 export let currentProgram = null;
@@ -202,11 +201,10 @@ function display() {
     ctx.clearRect(0, 0, w, h);
 
     let wr = code;
-    if (!wr && reasoning) {
-        wr = "Thinking";
-        msgLen++;
-        if (msgLen >= 16) msgLen = 0;
-        wr = wr.padEnd(8 + msgLen, ".");
+    if (reasoning) {
+        wr += "Thinking";
+        msgLen = (msgLen + 1) % 16;
+        wr += "".padEnd(msgLen, ".");
     }
 
     const small = `14px 'Pet Me 64', monospace`;
@@ -539,9 +537,10 @@ setInterval(display, 1000/12);
         let gamePrompt = "Prompt: ";
         let promptUser = null;
         let userPrompt = null;
+        let userPromptMessages = null;
         if (inQueue.length) {
             const inPrompt = inQueue.shift();
-            promptUser = inPrompt.user;
+            promptUser = inPrompt.user || null;
 
             if (inPrompt.program) {
                 // This is a fully generated program, so just push it out
@@ -551,11 +550,17 @@ setInterval(display, 1000/12);
                 continue;
             }
 
+            if (inPrompt.messages)
+                userPromptMessages = inPrompt.messages;
+
             userPrompt = inPrompt.prompt;
-            gamePrompt += `${inPrompt.prompt}\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.`;
+            if (promptUser) {
+                userPrompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.`;
+            }
+            gamePrompt += userPrompt;
 
         } else {
-            if (Math.random() < 0.9) {
+            if (Math.random() < 0.0) {
                 // Try to just load one
                 const progP = new Promise(res => {
                     sock.event.addEventListener("random", ev => res(ev.detail), {once: true});
@@ -613,106 +618,187 @@ setInterval(display, 1000/12);
             program.userPrompt = userPrompt;
         generatingProgram = program;
 
-        // Prepare the status canvas
-        let input = "";
-        reasoning = code = "";
-        msgLen = 0;
+        const messages = (() => {
+            if (userPromptMessages instanceof Array) {
+                if (userPrompt) {
+                    return userPromptMessages.concat({
+                        role: "user",
+                        content: userPrompt
+                    });
+                } else {
+                    return userPromptMessages.slice(0);
+                }
 
-        // Generate the program
-        const f = await fetch("/v1/chat/completions", {
-            method: "POST",
-            headers: {
-                "content-type": "application/json"
-            },
-            body: JSON.stringify({
-                model: config.openai.model,
-                stream: true,
-                max_tokens: 16384,
-                thinking_budget_tokens: 1024,
-                messages: [{
+            } else {
+                return [{
                     role: "user",
                     content: prompt
-                }]
-            })
-        });
+                }];
 
-        const tdr = new TextDecoderStream();
-        f.body.pipeTo(tdr.writable);
-        for await (const chunk of tdr.readable) {
-            input += chunk;
-            const lines = input.split("\n");
-            if (lines.length > 1) {
-                input = lines.pop();
-                for (const line of lines) {
-                    const parts = /^data:(.*)/.exec(line);
-                    if (!parts) continue;
+            }
+        })();
+
+        // Prepare the environment
+        reasoning = code = "";
+        msgLen = 0;
+        const env = Object.create(null);
+        let success = false;
+
+        while (true) {
+            const msg = {
+                role: "assistant",
+                content: ""
+            };
+            console.log(messages);
+            code += "\n\n";
+
+            // Generate the AI output
+            const f = await fetch("/v1/chat/completions", {
+                method: "POST",
+                headers: {
+                    "content-type": "application/json"
+                },
+                body: JSON.stringify({
+                    model: config.openai.model,
+                    stream: true,
+                    max_tokens: 16384,
+                    thinking_budget_tokens: (messages.length > 1) ? 128 : 1024,
+                    tools: Object.values(tools).map(x => ({
+                        type: "function",
+                        function: x.schema
+                    })),
+                    messages: messages
+                })
+            });
+
+            const tdr = new TextDecoderStream();
+            f.body.pipeTo(tdr.writable);
+            let input = "";
+            for await (const chunk of tdr.readable) {
+                input += chunk;
+                const lines = input.split("\n");
+                if (lines.length > 1) {
+                    input = lines.pop();
+                    for (const line of lines) {
+                        const parts = /^data:(.*)/.exec(line);
+                        if (!parts) continue;
+                        try {
+                            const res = JSON.parse(parts[1]);
+                            const delta = res.choices[0].delta;
+                            if (!delta) continue;
+                            if (delta.reasoning_content) {
+                                msg.reasoning_content = msg.reasoning_content || "";
+                                msg.reasoning_content += delta.reasoning_content;
+                                reasoning += delta.reasoning_content;
+                            }
+                            if (delta.content) {
+                                msg.content += delta.content;
+                                code += delta.content;
+                                reasoning = "";
+                            }
+                            if (delta.tool_calls) {
+                                msg.tool_calls = msg.tool_calls || [];
+                                reasoning = "";
+                                for (const dtc of delta.tool_calls) {
+                                    let tc;
+                                    if (dtc.id || msg.tool_calls.length === 0) {
+                                        tc = {
+                                            type: "function",
+                                            id: "",
+                                            function: {
+                                                name: "",
+                                                arguments: ""
+                                            }
+                                        };
+                                        msg.tool_calls.push(tc);
+                                    } else {
+                                        tc = msg.tool_calls[msg.tool_calls.length-1];
+                                    }
+
+                                    if (dtc.id)
+                                        tc.id += dtc.id;
+                                    if (dtc.function) {
+                                        if (dtc.function.name) {
+                                            if (!tc.function.name)
+                                                code += "\n\n";
+                                            tc.function.name += dtc.function.name;
+                                            code += dtc.function.name;
+                                        }
+                                        if (dtc.function.arguments) {
+                                            tc.function.arguments += dtc.function.arguments;
+                                            code += dtc.function.arguments.replace(/\\n/g, "\n");
+                                        }
+                                    }
+                                }
+                            }
+                        } catch (ex) {}
+                    }
+                }
+            }
+
+            messages.push(msg);
+
+            // Check what to do next
+            if (msg.tool_calls) {
+                let hadRun = false;
+                for (const tc of msg.tool_calls) {
+                    let res;
                     try {
-                        const res = JSON.parse(parts[1]);
-                        const delta = res.choices[0].delta;
-                        if (delta && delta.reasoning_content)
-                            reasoning += delta.reasoning_content;
-                        if (delta && delta.content)
-                            code += delta.content;
-                    } catch (ex) {}
-                }
-            }
-        }
-
-        program.reasoning = reasoning;
-        program.input = code;
-
-
-        // Look for the actual program part
-        input = code;
-        const pLines = code.split("\n");
-        code = "";
-        let inProgram = false, atStart = true;
-        for (const line of pLines) {
-            if (/```[a-z]/.test(line) /* ` */) {
-                code = "";
-                inProgram = true;
-                atStart = false;
-
-            } else if (/```/.test(line) /* ` */) {
-                atStart = false;
-                if (inProgram) {
-                    inProgram = false;
-                } else {
-                    code = "";
-                    inProgram = true;
+                        const args = JSON.parse(tc.function.arguments);
+                        res = await tools[tc.function.name].function(env, args);
+                        if (
+                            tc.function.name === "run" &&
+                            typeof res === "string"
+                        ) {
+                            hadRun = true;
+                            success = res.startsWith("Success");
+                        }
+                    } catch (ex) {
+                        res = ex + "";
+                    }
+                    messages.push({
+                        role: "tool",
+                        tool_call_id: tc.id,
+                        content: res
+                    });
                 }
 
-            } else if (/<script/i.test(line)) {
-                code = "";
-                inProgram = true;
-                atStart = false;
+                // We're done when it works and has a description
+                if (success && env["/sandbox/desc.txt"])
+                    break;
 
-            } else if (inProgram && /<\/script/i.test(line)) {
-                atStart = false;
+                if (hadRun && success) {
+                    // Works but no description
+                    // Golden rule of AI: always gaslight AI
+                    messages.push({
+                        role: "assistant",
+                        reasoning_content: "The program runs without errors. That's sufficient. It doesn't have to be perfect. I'll write the description now.",
+                        content: ""
+                    });
+                }
+
+            } else if (!env["/sandbox/main.mjs"]) {
+                messages.push({
+                    role: "user",
+                    content: "You have not written /sandbox/main.mjs."
+                });
+
+            } else if (!env["/sandbox/desc.txt"]) {
+                messages.push({
+                    role: "user",
+                    content: "You have not written /sandbox/desc.txt."
+                });
+
+            } else {
                 break;
-
-            } else if (/^DESCRIPTION:/.test(line)) {
-                break;
-
-            } else if (inProgram || atStart) {
-                code += `${line}\n`;
 
             }
         }
 
-        program.program = code;
-
-        // And look for the description
-        let description = "";
-        for (const line of pLines.toReversed()) {
-            const parts = /DESCRIPTION: (.*)/.exec(line);
-            if (parts) {
-                description = parts[1];
-                break;
-            }
-        }
-
-        program.description = description;
+        program.input = messages;
+        program.env = env;
+        program.program = env["/sandbox/main.mjs"] || "";
+        program.description = (env["/sandbox/desc.txt"] || "").split("\n")[0];
 
 
         // Save it
