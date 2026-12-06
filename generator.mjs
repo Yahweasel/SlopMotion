@@ -533,27 +533,35 @@ setInterval(display, 1000/12);
         const h = ~~(window.innerHeight);
         const col = ~~(w * 3/4);
 
+        const program = {
+            model: config.openai.model
+        };
+
         // Make our prompt
         let gamePrompt = "Prompt: ";
         let promptUser = null;
         let userPrompt = null;
         let userPromptMessages = null;
+        let userPromptEnv = null;
         if (inQueue.length) {
             const inPrompt = inQueue.shift();
             promptUser = inPrompt.user || null;
 
             if (inPrompt.program) {
-                // This is a fully generated program, so just push it out
-                const program = inPrompt.program;
-                program.good = true;
-                outQueuePush(program);
-                continue;
+                if (!inPrompt.prompt) {
+                    /* This is a fully generated program with no fix prompt, so
+                     * just push it out */
+                    const program = inPrompt.program;
+                    program.good = true;
+                    outQueuePush(program);
+                    continue;
+                }
+
+                userPromptMessages = inPrompt.program.input;
+                userPromptEnv = inPrompt.program.env;
             }
 
-            if (inPrompt.messages)
-                userPromptMessages = inPrompt.messages;
-
-            userPrompt = inPrompt.prompt;
+            program.userPrompt = userPrompt = inPrompt.prompt;
             if (promptUser) {
                 userPrompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.";
             }
@@ -608,14 +616,9 @@ setInterval(display, 1000/12);
                 .replace(/@W@/g, ""+col).replace(/@H@/g, ""+h)
                 .replace(/@P@/g, gamePrompt);
 
-        const program = {
-            model: config.openai.model,
-            prompt
-        };
+        program.prompt = prompt;
         if (typeof promptUser === "string")
             program.user = promptUser;
-        if (typeof userPrompt === "string")
-            program.userPrompt = userPrompt;
         generatingProgram = program;
 
         const messages = (() => {
@@ -630,6 +633,9 @@ setInterval(display, 1000/12);
                         role: "user",
                         content: "(Some intermediate content above this point was elided for context. Re-read /sandbox/main.mjs.)"
                     });
+
+                    while (messages[2] && messages[2].role === "tool")
+                        messages.splice(2, 1);
                 }
                 if (userPrompt) {
                     messages.push({
@@ -651,7 +657,8 @@ setInterval(display, 1000/12);
         // Prepare the environment
         reasoning = code = "";
         msgLen = 0;
-        const env = Object.create(null);
+        const env = userPromptEnv || Object.create(null);
+        let updated = false;
         let success = false;
 
         while (true) {
@@ -679,6 +686,9 @@ setInterval(display, 1000/12);
                     messages: messages
                 })
             });
+
+            if (f.status < 200 || f.status >= 300)
+                break;
 
             const tdr = new TextDecoderStream();
             f.body.pipeTo(tdr.writable);
@@ -761,6 +771,17 @@ setInterval(display, 1000/12);
                         ) {
                             hadRun = true;
                             success = res.startsWith("Success");
+
+                        } else if (
+                            (
+                                tc.function.name === "write_file" ||
+                                tc.function.name === "edit_file"
+                            ) &&
+                            args.path === "/sandbox/main.mjs"
+                        ) {
+                            updated = true;
+                            success = false;
+
                         }
                     } catch (ex) {
                         res = ex + "";
@@ -773,10 +794,10 @@ setInterval(display, 1000/12);
                 }
 
                 // We're done when it works and has a description
-                if (success && env["/sandbox/desc.txt"])
+                if (updated && success && env["/sandbox/desc.txt"])
                     break;
 
-                if (hadRun && success) {
+                if (updated && hadRun && success) {
                     // Works but no description
                     // Golden rule of AI: always gaslight AI
                     messages.push({

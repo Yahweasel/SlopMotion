@@ -295,7 +295,8 @@ if (config.twitch) {
             twitchBot.createBotCommand("ai", onai),
             twitchBot.createBotCommand("AI", onai),
             twitchBot.createBotCommand("Ai", onai),
-            twitchBot.createBotCommand("load", onload)
+            twitchBot.createBotCommand("load", onload),
+            twitchBot.createBotCommand("fix", onfix)
         ]
     });
 
@@ -328,6 +329,28 @@ if (config.twitch) {
                     program
                 }
             }) + "\n");
-        } catch (ex) {}
+        } catch (_) {}
+    }
+
+    async function onfix(params, { userName, say }) {
+        if (params.length < 2) {
+            say(`@${userName}: Use: !fix <ID> <prompt>`);
+            return;
+        }
+        const id = params[0];
+        const prompt = params.slice(1).join(" ");
+        try {
+            const program = JSON.parse(await fs.readFile(`programs/${id}.json`, "utf8"));
+            program.id = id;
+            twitchSay = say;
+            send(JSON.stringify({
+                c: "prompt",
+                prompt: {
+                    user: userName,
+                    prompt,
+                    program
+                }
+            }) + "\n");
+        } catch (_) {}
     }
 }
