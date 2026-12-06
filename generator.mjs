@@ -620,14 +620,24 @@ setInterval(display, 1000/12);
 
         const messages = (() => {
             if (userPromptMessages instanceof Array) {
+                const messages = userPromptMessages.slice(0);
+                if (messages.length >= 16) {
+                    messages.splice(1, messages.length - 13, {
+                        role: "user",
+                        content: "(Intermediate content elided for context.)"
+                    });
+                    messages.push({
+                        role: "user",
+                        content: "(Some intermediate content above this point was elided for context. Re-read /sandbox/main.mjs.)"
+                    });
+                }
                 if (userPrompt) {
-                    return userPromptMessages.concat({
+                    messages.push({
                         role: "user",
                         content: userPrompt
                     });
-                } else {
-                    return userPromptMessages.slice(0);
                 }
+                return messages;
 
             } else {
                 return [{
