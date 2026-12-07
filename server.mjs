@@ -297,7 +297,8 @@ if (config.twitch) {
             twitchBot.createBotCommand("Ai", onai),
             twitchBot.createBotCommand("load", onload),
             twitchBot.createBotCommand("fix", onfix),
-            twitchBot.createBotCommand("rm", onrm)
+            twitchBot.createBotCommand("rm", onrm),
+            twitchBot.createBotCommand("help", onhelp),
         ]
     });
 
@@ -395,5 +396,10 @@ if (config.twitch) {
 
             say(`@${userName}: Deleted.`);
         } catch (_) {}
+    }
+
+    function onhelp(_, { userName, say }) {
+        twitchSay = say;
+        say(`@${userName}: Using SlopMotion: \`!ai <prompt>\` to queue a prompt, \`!fix <id> <prompt>\` to (try to) fix a generation, \`!rm <id>\` to delete a bad one`);
     }
 }
