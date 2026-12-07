@@ -80,7 +80,7 @@ function loadGame(opts) {
     });
 
     currentTimeout = Promise.race([end, error]).then(err => {
-        if (!program.good && !err) {
+        if (!program.deleted && !program.good && !err) {
             program.good = true;
             generator.goodGames.push(program);
             sock.send(JSON.stringify({

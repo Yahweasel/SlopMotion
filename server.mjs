@@ -283,7 +283,7 @@ server.listen(PORT, () => console.log(`Server running on port ${PORT}`));
 
 // Now handle Twitch
 if (config.twitch) {
-    const bot = new twitchBot.Bot({
+    new twitchBot.Bot({
         authProvider: new twitchAuth.StaticAuthProvider(
             config.twitch.client_id,
             config.twitch.access_token
@@ -296,9 +296,14 @@ if (config.twitch) {
             twitchBot.createBotCommand("AI", onai),
             twitchBot.createBotCommand("Ai", onai),
             twitchBot.createBotCommand("load", onload),
-            twitchBot.createBotCommand("fix", onfix)
+            twitchBot.createBotCommand("fix", onfix),
+            twitchBot.createBotCommand("rm", onrm)
         ]
     });
+
+    function goodId(id) {
+        return /^[a-z0-9]{5}$/.test(id);
+    }
 
     function onai(params, { userName, say }) {
         let prompt = params.join(" ");
@@ -316,8 +321,7 @@ if (config.twitch) {
 
     async function onload(params, { userName, say }) {
         const id = params[0];
-        if (!/^[a-z0-9]{5}$/.test(id))
-            return;
+        if (!goodId(id)) return;
         try {
             const program = JSON.parse(await fs.readFile(`programs/${id}.json`, "utf8"));
             program.id = id;
@@ -338,8 +342,7 @@ if (config.twitch) {
             return;
         }
         const id = params[0];
-        if (!/^[a-z0-9]{5}$/.test(id))
-            return;
+        if (!goodId(id)) return;
         const prompt = params.slice(1).join(" ");
         try {
             const program = JSON.parse(await fs.readFile(`programs/${id}.json`, "utf8"));
@@ -353,6 +356,44 @@ if (config.twitch) {
                     program
                 }
             }) + "\n");
+        } catch (_) {}
+    }
+
+    async function onrm(params, { userName, say }) {
+        const id = params[0];
+        if (!goodId(id)) return;
+        const userNameLower = userName.toLowerCase();
+        try {
+            const program = JSON.parse(await fs.readFile(`programs/${id}.json`, "utf8"));
+            twitchSay = say;
+            const programUser = (program.user+"").toLowerCase();
+
+            if (
+                userNameLower !== config.twitch.owner &&
+                (
+                    !program.user ||
+                    programUser !== userNameLower
+                )
+            ) {
+                say(`@${userName}: You can only delete a generation you made.`);
+                return;
+            }
+
+            if (program.good) {
+                program.good = false;
+                program.deleted = true;
+                await fs.writeFile(
+                    `programs/${id}.json`,
+                    JSON.stringify(program)
+                );
+            }
+
+            send(JSON.stringify({
+                c: "rm",
+                id
+            }) + "\n");
+
+            say(`@${userName}: Deleted.`);
         } catch (_) {}
     }
 }

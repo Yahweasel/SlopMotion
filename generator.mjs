@@ -515,6 +515,21 @@ function display() {
 }
 setInterval(display, 1000/12);
 
+// Prepare for deletion
+sock.event.addEventListener("rm", ev => {
+    const id = ev.detail.id;
+    for (let idx = 0; idx < goodGames.length; idx++) {
+        if (goodGames[idx].id === idx) {
+            goodGames.splice(idx, 1);
+            break;
+        }
+    }
+    if (currentProgram && currentProgram.id === id) {
+        currentProgram.good = false;
+        currentProgram.deleted = true;
+    }
+});
+
 // And start generating
 (async () => {
     while (true) try {
