@@ -19,6 +19,30 @@ import * as sock from "./sock.mjs";
 import { tools } from "./tools.mjs";
 import * as ui from "./ui.mjs";
 
+/**
+ * A user's program request.
+ */
+export interface ProgramRequest {
+    /**
+     * The user's name.
+     */
+    user: string;
+
+    /**
+     * The user's prompt. Can be an empty string for simple loads.
+     */
+    prompt: string;
+
+    /**
+     * If this request is a fix request on an existing program, the existing
+     * program.
+     */
+    program?: Program;
+}
+
+/**
+ * A program.
+ */
 export interface Program {
     /**
      * The random ID for this program.
@@ -57,14 +81,9 @@ export interface Program {
     env: Record<string, string>;
 
     /**
-     * The user who requested this program, if any.
+     * User request data, if applicable.
      */
-    user?: string;
-
-    /**
-     * The user's prompt, if applicable.
-     */
-    userPrompt?: string;
+    request?: ProgramRequest;
 
     /**
      * Set if this program is determined to be good (runs without crashing).
@@ -80,24 +99,6 @@ export interface Program {
      * Set if this was a randomly generated (non-user-prompted) program.
      */
     random?: boolean;
-}
-
-export interface ProgramRequest {
-    /**
-     * The user who requested this generation, if any.
-     */
-    user?: string;
-
-    /**
-     * The user's prompt, if applicable.
-     */
-    prompt?: string;
-
-    /**
-     * If this request relates to another program (e.g. a fix), that other
-     * program.
-     */
-    program?: Program;
 }
 
 const dce = document.createElement.bind(document);
@@ -144,10 +145,10 @@ export function outQueueShift() {
 }
 
 function outQueuePush(program: Program) {
-    if (program.user && !program.random) {
+    if (program.request && !program.random) {
         // Make sure it goes before any non-user stuff
         let idx = 0;
-        for (; idx < outQueue.length && (outQueue[idx].user && !outQueue[idx].random); idx++) {}
+        for (; idx < outQueue.length && (outQueue[idx].request && !outQueue[idx].random); idx++) {}
         outQueue.splice(idx, 0, program);
 
     } else {
@@ -195,7 +196,8 @@ let config = null;
 sock.event.addEventListener("prompt", (ev: any) => {
     const p = ev.detail.prompt;
     for (let i = 0; i < inQueue.length;) {
-        if (inQueue[i].user === p.user)
+        const req = inQueue[i];
+        if (req.user === p.user)
             inQueue.splice(i, 1);
         else
             i++;
@@ -375,10 +377,10 @@ function display() {
 
     function userPrompt(program: Partial<Program>) {
         let ret = "";
-        if (program.user)
-            ret += program.user;
-        if (program.userPrompt)
-            ret += ` (${program.userPrompt.slice(0, 16)})`;
+        if (program.request) {
+            ret += program.request.user +
+                ` (${program.request.prompt.slice(0, 16)})`;
+        }
         return ret;
     }
 
@@ -391,9 +393,14 @@ function display() {
             font: large,
             w: colW - 20
         });
-        let descr = `${(currentProgram.userPrompt || currentProgram.description).slice(0, 128)}\n`;
-        if (currentProgram.user)
-            descr += `Generated for: ${currentProgram.user}`;
+        let descr = "";
+        if (currentProgram.request)
+            descr = currentProgram.request.prompt;
+        else
+            descr = currentProgram.description;
+        descr = descr.slice(0, 128);
+        if (currentProgram.request)
+            descr += `Generated for: ${currentProgram.request.user}`;
         descr += `\nID: ${currentProgram.id}`;
         currentText = prepareMultiline({
             text: descr,
@@ -408,7 +415,7 @@ function display() {
     {
         const parts = [];
         for (const program of outQueue) {
-            if (program.user && !program.random) {
+            if (program.request && !program.random) {
                 parts.push(userPrompt(program));
             }
         }
@@ -437,7 +444,7 @@ function display() {
             w: colW - 8
         });
         let descr = "";
-        if (generatingProgram.user)
+        if (generatingProgram.request)
             descr = userPrompt(generatingProgram);
         else
             descr = "A random program...";
@@ -706,13 +713,10 @@ sock.event.addEventListener("rm", ev => {
 
         // Make our prompt
         let gamePrompt = "Prompt: ";
-        let promptUser = null;
-        let userPrompt = null;
-        let userPromptMessages = null;
-        let userPromptEnv = null;
+        let request: ProgramRequest | null = null;
         if (inQueue.length) {
             const inPrompt = inQueue.shift()!;
-            promptUser = inPrompt.user || null;
+            request = Object.assign({}, inPrompt);
 
             if (inPrompt.program) {
                 if (!inPrompt.prompt) {
@@ -723,16 +727,11 @@ sock.event.addEventListener("rm", ev => {
                     outQueuePush(program);
                     continue;
                 }
-
-                userPromptMessages = inPrompt.program.input;
-                userPromptEnv = inPrompt.program.env;
             }
 
-            program.userPrompt = userPrompt = inPrompt.prompt;
-            if (promptUser) {
-                userPrompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.";
-            }
-            gamePrompt += userPrompt;
+            program.request = inPrompt;
+            request.prompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.";
+            gamePrompt += request.prompt;
 
         } else {
             if (Math.random() < 0.9) {
@@ -769,10 +768,10 @@ sock.event.addEventListener("rm", ev => {
 
         // If we get to this point in offline mode, don't actually generate
         if (offline) {
-            if (typeof promptUser === "string" && typeof userPrompt === "string") {
+            if (request) {
                 sock.send(JSON.stringify({
                     c: "say",
-                    msg: `@${promptUser}: Sorry, SlopMotion is currently in offline mode!`
+                    msg: `@${request.user}: Sorry, SlopMotion is currently in offline mode!`
                 }) + "\n");
             }
             continue;
@@ -784,13 +783,13 @@ sock.event.addEventListener("rm", ev => {
                 .replace(/@P@/g, gamePrompt);
 
         program.prompt = prompt;
-        if (typeof promptUser === "string")
-            program.user = promptUser;
+        if (request)
+            program.request = request;
         generatingProgram = program;
 
         const messages = (() => {
-            if (userPromptMessages instanceof Array) {
-                const messages = userPromptMessages.slice(0);
+            if (request && request.program) {
+                const messages = request.program.input.slice(0);
                 if (messages.length >= 16) {
                     messages.splice(1, messages.length - 13, {
                         role: "user",
@@ -804,12 +803,10 @@ sock.event.addEventListener("rm", ev => {
                     while (messages[2] && messages[2].role === "tool")
                         messages.splice(2, 1);
                 }
-                if (userPrompt) {
-                    messages.push({
-                        role: "user",
-                        content: userPrompt
-                    });
-                }
+                messages.push({
+                    role: "user",
+                    content: request.prompt
+                });
                 return messages;
 
             } else {
@@ -825,7 +822,9 @@ sock.event.addEventListener("rm", ev => {
         // Prepare the environment
         reasoning = code = "";
         msgLen = 0;
-        const env = userPromptEnv || Object.create(null);
+        const env = Object.create(null);
+        if (request && request.program)
+            Object.assign(env, request.program.env);
         let updated = false;
         let success = false;
 
@@ -1021,10 +1020,10 @@ sock.event.addEventListener("rm", ev => {
 
 
         // And tell the user
-        if (typeof promptUser === "string" && typeof userPrompt === "string") {
+        if (request) {
             sock.send(JSON.stringify({
                 c: "say",
-                msg: `@${promptUser}: Generated ${id}`
+                msg: `@${request.user}: Generated ${id}`
             }) + "\n");
         }
 
