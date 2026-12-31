@@ -14,9 +14,7 @@
  * OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
  * PERFORMANCE OF THIS SOFTWARE.
  */
-
 const dce = document.createElement.bind(document);
-
 export const lower = dce("div");
 export const upper = dce("div");
 document.body.innerHTML = "";

@@ -8,5 +8,9 @@
     "obscenity": "^0.4.6",
     "serve-static": "^2.2.0",
     "ws": "^8.21.0"
+  },
+  "devDependencies": {
+    "@types/finalhandler": "^1.2.4",
+    "typescript": "^6.0.3"
   }
 }

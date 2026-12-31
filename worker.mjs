@@ -14,17 +14,14 @@
  * OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
  * PERFORMANCE OF THIS SOFTWARE.
  */
-
 // Don't let any guests use Worker
 delete globalThis.Worker;
-
 // Don't let any guests use the network (at least, not simply)
 delete globalThis.fetch;
 delete globalThis.XMLHttpRequest;
-
 // Control speed to make it less painfully fast
 const FPS = 24;
-const MIN_TIME = 1000/FPS;
+const MIN_TIME = 1000 / FPS;
 const setTimeout = globalThis.setTimeout;
 const setInterval = globalThis.setInterval;
 const requestAnimationFrame = globalThis.requestAnimationFrame;
@@ -40,7 +37,6 @@ globalThis.requestAnimationFrame = func => {
     }, MIN_TIME);
     return 0;
 };
-
 // Prevent guests from tampering with the rest
 let fortified = new Set();
 function fortify(obj) {
@@ -58,13 +54,13 @@ function fortify(obj) {
             desc.writable = false;
             desc.configurable = false;
             Object.defineProperty(obj, key, desc);
-        } catch (ex) {
+        }
+        catch (ex) {
             continue;
         }
     }
 }
 fortify(globalThis);
-
 // Wait for the info
 let program = "";
 let canvas = null;
@@ -78,27 +74,22 @@ await new Promise(res => {
         res();
     });
 });
-
 function error(message, stack) {
-    message = "" + message;
     if (stack)
-        stack = ("" + stack).replace(/data:[^:]*/g, "main.mjs");
+        stack = stack.replace(/data:[^:]*/g, "main.mjs");
     else
         stack = null;
-    postMessage({error: true, message, stack});
+    postMessage({ error: true, message, stack });
 }
-
 // Prepare for runtime errors
 globalThis.addEventListener("error", ev => {
     console.error(ev.message, ev.error);
-    error(ev.message, (ev.error||{}).stack);
+    error(ev.message, (ev.error || {}).stack);
 });
 globalThis.addEventListener("unhandledrejection", ev => {
     console.error(ev.reason);
     error(ev.reason);
 });
-
-
 // Check for no movement
 (async () => {
     await new Promise(res => setTimeout(res, 8000));
@@ -111,12 +102,10 @@ globalThis.addEventListener("unhandledrejection", ev => {
     testCtx.drawImage(canvas, 0, 0);
     await new Promise(res => setTimeout(res, 1000));
     const dataB = testCtx.getImageData(0, 0, testCanvas.width, testCanvas.height);
-
-    checker:
     for (let y = 0; y < testCanvas.height; y++) {
         let py = y * testCanvas.width * 4;
         for (let x = 0; x < testCanvas.width; x++) {
-            let px = py + x*4;
+            let px = py + x * 4;
             if (dataA.data[px + 3] <= 0x10 || dataB.data[px + 3] <= 0x10)
                 continue;
             for (let c = 0; c < 3; c++) {
@@ -125,14 +114,17 @@ globalThis.addEventListener("unhandledrejection", ev => {
             }
         }
     }
-
-    error("No action");
+    error("No action", "There was no action on the canvas after 10 seconds.");
 })();
-
 // Run it
 try {
     await import(`data:application/javascript,${encodeURIComponent(program)}`);
-} catch (ex) {
-    console.error(ex);
-    error(ex.message, ex.stack);
 }
+catch (ex) {
+    console.error(ex);
+    if (ex instanceof Error)
+        error(ex.message, ex.stack);
+    else
+        error(ex + "");
+}
+export {};

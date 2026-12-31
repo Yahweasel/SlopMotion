@@ -14,25 +14,18 @@
  * OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
  * PERFORMANCE OF THIS SOFTWARE.
  */
-
 import * as generator from "./generator.mjs";
 import * as sock from "./sock.mjs";
 import * as ui from "./ui.mjs";
-
 const dce = document.createElement.bind(document);
-
 // Handle switching current game/canvas
 let currentCanvas = null;
 let currentWorker = null;
 let currentTimeout = null;
 function loadGame(opts) {
-    const {
-        program, w, h, timeout
-    } = opts;
-
+    const { program, w, h, timeout } = opts;
     if (currentWorker)
         currentWorker.terminate();
-
     const playCanvas = dce("canvas");
     Object.assign(playCanvas.style, {
         position: "fixed",
@@ -41,8 +34,7 @@ function loadGame(opts) {
     });
     playCanvas.width = w;
     playCanvas.height = h;
-
-    const worker = new Worker("worker.mjs", {type: "module"});
+    const worker = new Worker("worker.mjs", { type: "module" });
     ui.lower.innerHTML = "";
     ui.lower.appendChild(playCanvas);
     currentCanvas = playCanvas;
@@ -52,14 +44,14 @@ function loadGame(opts) {
         canvas: osCanvas
     }, [osCanvas]);
     currentWorker = worker;
-
     let end;
     if (timeout > 0) {
         const now = performance.now();
         generator.currentProgramTiming.start = now;
         generator.currentProgramTiming.end = now + timeout;
         end = new Promise(res => setTimeout(() => res(false), timeout));
-    } else {
+    }
+    else {
         generator.currentProgramTiming.start = -1;
         generator.currentProgramTiming.end = -1;
         end = new Promise(res => {
@@ -73,12 +65,11 @@ function loadGame(opts) {
     const error = new Promise(res => {
         worker.addEventListener("error", ev => res(ev.message));
         worker.addEventListener("message", ev => res(ev.data.message));
-    }).then(async err => {
+    }).then(async (err) => {
         generator.setCurrentError(err);
         await new Promise(res => setTimeout(res, 10000));
         return true;
     });
-
     currentTimeout = Promise.race([end, error]).then(err => {
         if (!program.deleted && !program.good && !err) {
             program.good = true;
@@ -88,24 +79,20 @@ function loadGame(opts) {
                 id: program.id
             }) + "\n");
             try {
-                localStorage.setItem("good-games", JSON.stringify(
-                    generator.goodGames.slice(-128)
-                ));
-            } catch (ex) {}
+                localStorage.setItem("good-games", JSON.stringify(generator.goodGames.slice(-128)));
+            }
+            catch (ex) { }
         }
         return err;
     });
     generator.setCurrentProgram(program);
 }
-
 (async () => {
     const startTime = performance.now();
-    const endTime = startTime + 60*60*1000;
-
+    const endTime = startTime + 60 * 60 * 1000;
     while (true) {
         if (currentTimeout)
             await currentTimeout;
-
         // Consider reloading
         if (performance.now() >= endTime) {
             let canReload = !generator.busy;
@@ -122,10 +109,9 @@ function loadGame(opts) {
                 document.location.reload();
             }
         }
-
         // Get a program to run
         let program = generator.outQueueShift();
-        let timeout = 2*60*1000;
+        let timeout = 2 * 60 * 1000;
         if (!program) {
             timeout = -timeout;
             if (generator.goodGames.length) {
@@ -133,16 +119,13 @@ function loadGame(opts) {
                 program = generator.goodGames[idx];
             }
         }
-
         if (!program) {
             await new Promise(res => generator.addOutQueueChangeRes(res));
             continue;
         }
-
         const w = ~~(window.innerWidth * 3 / 4);
         const h = ~~window.innerHeight;
-
         // Load the new program
-        loadGame({program, w, h, timeout});
+        loadGame({ program, w, h, timeout });
     }
 })();

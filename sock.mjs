@@ -14,38 +14,29 @@
  * OTHER TORTIOUS ACTION, ARISING OUT OF OR IN CONNECTION WITH THE USE OR
  * PERFORMANCE OF THIS SOFTWARE.
  */
-
 // Start by getting our WebSocket connection to the server
 const sock = new WebSocket("/ws");
-
 export function send(msg) {
     sock.send(msg);
 }
-
 let recvd = "";
-
 export const event = new EventTarget();
-
 function recv(msg) {
     recvd += msg;
-
     const lines = msg.split("\n");
-
     while (lines.length > 1) {
         try {
-            msg = lines.shift();
-            msg = JSON.parse(msg);
+            const msg = JSON.parse(lines.shift());
             event.dispatchEvent(new CustomEvent(msg.c, {
                 detail: msg
             }));
-        } catch (ex) {
+        }
+        catch (ex) {
             console.error(ex);
         }
     }
-
     recvd = lines[0];
 }
-
 sock.addEventListener("message", ev => {
     recv(ev.data);
 });
@@ -53,4 +44,3 @@ await new Promise((res, rej) => {
     sock.addEventListener("open", res);
     sock.addEventListener("error", rej);
 });
-
