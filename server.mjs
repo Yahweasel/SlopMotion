@@ -289,6 +289,8 @@ if (config.twitch) {
                 c: "prompt",
                 prompt: {
                     user: userName,
+                    kind: "load",
+                    prompt: "",
                     program
                 }
             }) + "\n");
@@ -313,6 +315,7 @@ if (config.twitch) {
                 c: "prompt",
                 prompt: {
                     user: userName,
+                    kind: "fix",
                     prompt,
                     program
                 }

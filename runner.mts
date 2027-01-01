@@ -46,7 +46,7 @@ interface LoadGameOpts {
 // Handle switching current game/canvas
 let currentCanvas = null;
 let currentWorker: Worker | null = null;
-let currentTimeout = null;
+let currentTimeout: Promise<unknown> | null = null;
 function loadGame(opts: LoadGameOpts) {
     const {
         program, w, h, timeout
@@ -92,11 +92,21 @@ function loadGame(opts: LoadGameOpts) {
             end = Promise.race([end, end2]);
         }
     }
-    const error = new Promise<string>(res => {
-        worker.addEventListener("error", ev => res(ev.message));
-        worker.addEventListener("message", ev => res(ev.data.message));
+    const error = new Promise<{error: boolean, message: string, stack?: string}>(res => {
+        worker.addEventListener("error", ev => res({error: true, message: ev.message}));
+        worker.addEventListener("message", ev => res(ev.data));
     }).then(async err => {
-        generator.setCurrentError(err);
+        // Possibly try to regenerate
+        if (program.request && program.request.kind !== "autofix") {
+            generator.inQueuePush({
+                user: program.request.user,
+                kind: "autofix",
+                prompt: `The program had a problem or error: ${err.stack || err.message}`,
+                program
+            });
+        }
+
+        generator.setCurrentError(err.message);
         await new Promise(res => setTimeout(res, 10000));
         return true;
     });

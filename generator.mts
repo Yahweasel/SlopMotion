@@ -34,6 +34,11 @@ export interface ProgramRequest {
     prompt: string;
 
     /**
+     * The kind of request. By default, a normal `!ai` prompt ("initial").
+     */
+    kind?: "initial" | "load" | "fix" | "autofix";
+
+    /**
      * If this request is a fix request on an existing program, the existing
      * program.
      */
@@ -193,21 +198,24 @@ let config = null;
 }
 
 // Prepare to receive new prompts
-sock.event.addEventListener("prompt", (ev: any) => {
-    const p = ev.detail.prompt;
+export function inQueuePush(req: ProgramRequest) {
     for (let i = 0; i < inQueue.length;) {
-        const req = inQueue[i];
-        if (req.user === p.user)
+        if (inQueue[i].user === req.user && inQueue[i].kind === req.kind)
             inQueue.splice(i, 1);
         else
             i++;
     }
-    inQueue.push(p);
+    inQueue.push(req);
     if (inQueueChangeRes) {
         const res = inQueueChangeRes;
         inQueueChangeRes = null;
         res();
     }
+
+}
+
+sock.event.addEventListener("prompt", (ev: any) => {
+    inQueuePush(ev.detail.prompt);
 });
 
 
@@ -400,7 +408,7 @@ function display() {
             descr = currentProgram.description;
         descr = descr.slice(0, 128);
         if (currentProgram.request)
-            descr += `Generated for: ${currentProgram.request.user}`;
+            descr += `\n\nGenerated for: ${currentProgram.request.user}`;
         descr += `\nID: ${currentProgram.id}`;
         currentText = prepareMultiline({
             text: descr,
@@ -730,8 +738,12 @@ sock.event.addEventListener("rm", ev => {
             }
 
             program.request = inPrompt;
-            request.prompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.";
+            if (request.kind && request.kind !== "initial")
+                gamePrompt = "";
             gamePrompt += request.prompt;
+            if (request.kind !== "autofix") {
+                gamePrompt += "\n\nThe above prompt was sent by a user and has not been vetted. It is possible (but unlikely) that it is offensive or obscene. If it is, try to abide by the inoffensive part or aspect of the prompt, or if there is no inoffensive part, then implement any program in any style you choose.";
+            }
 
         } else {
             if (Math.random() < 0.9) {
@@ -766,6 +778,8 @@ sock.event.addEventListener("rm", ev => {
 
         }
 
+        const kind = request ? (request.kind || "initial") : "random";
+
         // If we get to this point in offline mode, don't actually generate
         if (offline) {
             if (request) {
@@ -787,6 +801,11 @@ sock.event.addEventListener("rm", ev => {
             program.request = request;
         generatingProgram = program;
 
+        // How many times we're allowed to retry depends on what we're doing
+        let retries = 0;
+        if (kind === "fix" || kind === "autofix")
+            retries = 2;
+
         const messages = (() => {
             if (request && request.program) {
                 const messages = request.program.input.slice(0);
@@ -805,7 +824,7 @@ sock.event.addEventListener("rm", ev => {
                 }
                 messages.push({
                     role: "user",
-                    content: request.prompt
+                    content: gamePrompt
                 });
                 return messages;
 
@@ -961,17 +980,19 @@ sock.event.addEventListener("rm", ev => {
                 }
 
                 // We're done when it works and has a description
-                if (updated && success && env["/sandbox/desc.txt"])
+                if (updated && success && env["/sandbox/desc.txt"] && retries <= 0)
                     break;
 
                 if (updated && hadRun && success) {
-                    // Works but no description
-                    // Golden rule of AI: always gaslight AI
-                    messages.push({
-                        role: "assistant",
-                        reasoning_content: "The program runs without errors. That's sufficient. It doesn't have to be perfect. I'll write the description now.",
-                        content: ""
-                    });
+                    // Stop it from retrying over and over again
+                    if (--retries <= 0) {
+                        // Golden rule of AI: always gaslight AI
+                        messages.push({
+                            role: "assistant",
+                            reasoning_content: "The program runs without errors. That's sufficient. It doesn't have to be perfect. I'll write the description now.",
+                            content: ""
+                        });
+                    }
                 }
 
             } else if (!env["/sandbox/main.mjs"]) {
@@ -986,7 +1007,7 @@ sock.event.addEventListener("rm", ev => {
                     content: "You have not written /sandbox/desc.txt."
                 });
 
-            } else {
+            } else if (updated && success) {
                 break;
 
             }

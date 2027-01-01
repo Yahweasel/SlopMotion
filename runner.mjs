@@ -63,10 +63,19 @@ function loadGame(opts) {
         }
     }
     const error = new Promise(res => {
-        worker.addEventListener("error", ev => res(ev.message));
-        worker.addEventListener("message", ev => res(ev.data.message));
+        worker.addEventListener("error", ev => res({ error: true, message: ev.message }));
+        worker.addEventListener("message", ev => res(ev.data));
     }).then(async (err) => {
-        generator.setCurrentError(err);
+        // Possibly try to regenerate
+        if (program.request && program.request.kind !== "autofix") {
+            generator.inQueuePush({
+                user: program.request.user,
+                kind: "autofix",
+                prompt: `The program had a problem or error: ${err.stack || err.message}`,
+                program
+            });
+        }
+        generator.setCurrentError(err.message);
         await new Promise(res => setTimeout(res, 10000));
         return true;
     });
